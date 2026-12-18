@@ -120,6 +120,24 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
     return img
 
 
+def decode_video(path: Path, n: int, max_side: int = 960) -> list:
+    """All frames of a video as RGB uint8 (downscaled so the long side is at most max_side)."""
+    import av
+    import cv2
+
+    frames = []
+    with av.open(str(path)) as c:
+        for fr in c.decode(video=0):
+            img = fr.to_ndarray(format="rgb24")
+            s = max_side / max(img.shape[:2])
+            if s < 1:
+                img = cv2.resize(img, (round(img.shape[1] * s), round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+            frames.append(img)
+    if len(frames) < n:
+        sys.exit(f"{path}: {len(frames)} frames, the episode has {n}")
+    return frames[:n]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--urdf", required=True, type=Path, help="deux_description/urdf/deux/deux.urdf")
@@ -129,6 +147,8 @@ def main() -> None:
     ap.add_argument("--repo-id", default="deux/laundry")
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--with-camera", action="store_true", help="put the recorded head camera beside the robot")
+    ap.add_argument("--camera-video", type=Path, default=None,
+                    help="head camera video of the same episode (e.g. a LeRobot v2.1 episode mp4) to show beside the robot")
     ap.add_argument("--lift", type=float, default=-0.35, help="lift_joint position [m] (the bags have no lift reading)")
     ap.add_argument("--view", choices=["head", "side"], default="head", help="head: from the head camera; side: oblique")
     ap.add_argument("--size", default="640x480", help="panel WxH")
@@ -148,6 +168,18 @@ def main() -> None:
         pred = stitch(z["starts"], z["chunks"], len(demo))
         fps = float(z["fps"])
         panels = [("demonstration", demo), ("policy (open loop)", pred)]
+        if a.camera_video is not None:
+            frames_cam = ("video", decode_video(a.camera_video, len(demo)))
+        elif a.with_camera:
+            if a.dataset_root is None:
+                sys.exit("--with-camera with --npz needs --dataset-root and --episode of the evaluated episode")
+            from lerobot.datasets import LeRobotDataset
+
+            ds = LeRobotDataset(a.repo_id, root=a.dataset_root, episodes=[a.episode])
+            idx = np.nonzero(np.asarray(ds.hf_dataset["episode_index"]) == a.episode)[0]
+            if len(idx) != len(demo):
+                sys.exit(f"episode {a.episode} has {len(idx)} frames, the npz has {len(demo)}")
+            frames_cam = (ds, idx)
     elif a.dataset_root is not None:
         from lerobot.datasets import LeRobotDataset
 
@@ -197,10 +229,13 @@ def main() -> None:
             if frames_cam:
                 import cv2
 
-                ds, idx = frames_cam
-                img = ds[int(idx[f])][IMAGE_KEY["ego"]].numpy()
-                img = (np.transpose(img, (1, 2, 0)) * 255).astype(np.uint8)
-                row.append(label(cv2.resize(img, (w, h)), "head camera"))
+                if frames_cam[0] == "video":
+                    img = frames_cam[1][f]
+                else:
+                    ds, idx = frames_cam
+                    img = ds[int(idx[f])][IMAGE_KEY["ego"]].numpy()
+                    img = (np.transpose(img, (1, 2, 0)) * 255).astype(np.uint8)
+                row.insert(0, label(cv2.resize(img, (w, h)), "head camera"))
             frame = av.VideoFrame.from_ndarray(np.concatenate(row, axis=1), format="rgb24")
             for pkt in stream.encode(frame):
                 container.mux(pkt)

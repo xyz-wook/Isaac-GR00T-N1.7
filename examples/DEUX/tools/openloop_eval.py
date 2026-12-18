@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import sys
 from pathlib import Path
 
@@ -92,6 +93,7 @@ def main() -> None:
     errors = {k: [] for k in PARTS}
     summary = {"episodes": {}, "stride": a.stride, "horizon": a.horizon}
     ep_index = np.asarray(ds.hf_dataset["episode_index"])
+    latencies = []
     for ep in a.episodes:
         idx = np.nonzero(ep_index == ep)[0]
         if len(idx) == 0:
@@ -103,7 +105,9 @@ def main() -> None:
         for s in range(0, len(idx) - 1, a.stride):
             frame = ds[int(idx[s])]
             task = a.task or frame.get("task", "")
+            t0 = time.perf_counter()
             act, _ = client.get_action(observation(frame, task))
+            latencies.append(time.perf_counter() - t0)
             pred = join_parts({k: np.asarray(act[k], np.float32)[0] for k in PARTS})
             n = min(a.horizon, len(pred), len(gt) - s)
             chunks.append((s, pred[:n]))
@@ -125,6 +129,12 @@ def main() -> None:
               f"hands {stats['left_hand']}/{stats['right_hand']} rad")
     summary["mae"] = {k: round(float(np.degrees(np.mean(errors[k])) if k.endswith("arm") else np.mean(errors[k])), 4)
                       for k in PARTS if errors[k]}
+    if len(latencies) > 1:
+        lat = np.array(latencies[1:]) * 1e3  # the first call includes warm-up
+        summary["latency_ms"] = {"first": round(latencies[0] * 1e3, 1), "median": round(float(np.median(lat)), 1),
+                                 "p95": round(float(np.percentile(lat, 95)), 1), "requests": int(len(lat))}
+        print(f"round trip per request: median {summary['latency_ms']['median']} ms, "
+              f"p95 {summary['latency_ms']['p95']} ms (first {summary['latency_ms']['first']} ms)")
     summary["units"] = {"left_arm": "deg", "right_arm": "deg", "left_hand": "rad", "right_hand": "rad"}
     (a.out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary["mae"]))
