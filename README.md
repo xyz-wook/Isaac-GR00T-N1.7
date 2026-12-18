@@ -1,3 +1,8 @@
+> [!NOTE]
+> This is a fork of [NVIDIA/Isaac-GR00T](https://github.com/NVIDIA/Isaac-GR00T) that adds the DEUX robot example in
+> [`examples/DEUX`](examples/DEUX) (modality config, ROS 2 adapter, LeRobot policy server, evaluation tools).
+> Everything else follows upstream.
+
 <div align="center">
 
   <img src="media/header_compress.png" width="800" alt="NVIDIA Isaac GR00T N1.7 Header">
