@@ -150,7 +150,8 @@ def main() -> None:
     ap.add_argument("--camera-video", type=Path, default=None,
                     help="head camera video of the same episode (e.g. a LeRobot v2.1 episode mp4) to show beside the robot")
     ap.add_argument("--lift", type=float, default=-0.35, help="lift_joint position [m] (the bags have no lift reading)")
-    ap.add_argument("--view", choices=["head", "side"], default="head", help="head: from the head camera; side: oblique")
+    ap.add_argument("--view", choices=["head", "side", "both"], default="head",
+                    help="head: from the head camera; side: oblique from the front left; both: one row each")
     ap.add_argument("--size", default="640x480", help="panel WxH")
     ap.add_argument("--fps", type=float, default=0.0, help="video rate (default: the data's)")
     ap.add_argument("--every", type=int, default=1, help="render every Nth frame")
@@ -198,34 +199,47 @@ def main() -> None:
     low = min(fingertip_min_z(model, data, qadr, p) for _, p in panels)
     data.mocap_pos[0] = [0.62, 0.0, low - 0.016]
     renderer = mujoco.Renderer(model, h, w)
-    cam = mujoco.MjvCamera()
-    if a.view == "head":
-        # from the head camera's place, looking forward and down with a wide field of view, like the ego camera
-        hid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "head_camera_pose")
-        head = data.xpos[hid].copy() if hid >= 0 else np.array([0.2, 0.0, low + 0.4])
-        target = np.array([head[0] + 0.38, 0.0, low])
-        vec = target - head
-        cam.lookat[:] = target
-        cam.distance = float(np.linalg.norm(vec))
-        cam.azimuth, cam.elevation = 0.0, float(np.degrees(np.arctan2(vec[2], np.hypot(vec[0], vec[1]))))
-        model.vis.global_.fovy = 95.0
-    else:
-        cam.lookat[:] = [0.45, 0.0, low + 0.12]
-        cam.distance, cam.azimuth, cam.elevation = 1.9, 45.0, -24.0
+    default_fovy = float(model.vis.global_.fovy)
+
+    def make_view(name):
+        cam = mujoco.MjvCamera()
+        if name == "head":
+            # from the head camera's place, looking forward and down with a wide field of view, like the ego camera
+            hid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "head_camera_pose")
+            head = data.xpos[hid].copy() if hid >= 0 else np.array([0.2, 0.0, low + 0.4])
+            target = np.array([head[0] + 0.38, 0.0, low])
+            vec = target - head
+            cam.lookat[:] = target
+            cam.distance = float(np.linalg.norm(vec))
+            cam.azimuth, cam.elevation = 0.0, float(np.degrees(np.arctan2(vec[2], np.hypot(vec[0], vec[1]))))
+            return cam, 95.0
+        # from the front left of the robot, across the table, looking down at the arms
+        cam.lookat[:] = [0.3, 0.0, low + 0.25]
+        cam.distance, cam.azimuth, cam.elevation = 1.35, -140.0, -22.0
+        return cam, default_fovy
+
+    views = [(v, *make_view(v)) for v in (["head", "side"] if a.view == "both" else [a.view])]
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     out_fps = a.fps or fps / a.every
     with av.open(str(a.out), "w") as container:
         n_panels = len(panels) + (1 if frames_cam else 0)
         stream = container.add_stream("libx264", rate=round(out_fps))
-        stream.width, stream.height, stream.pix_fmt = w * n_panels, h, "yuv420p"
+        cam_w = w * len(views) if frames_cam else 0  # the camera panel keeps the panel aspect, scaled to all rows
+        stream.width, stream.height, stream.pix_fmt = w * len(panels) + cam_w, h * len(views), "yuv420p"
         n = len(panels[0][1])
         for f in range(0, n, a.every):
-            row = []
-            for title, poses in panels:
-                set_pose(model, data, qadr, poses[f])
-                renderer.update_scene(data, camera=cam)
-                row.append(label(renderer.render(), f"{title}  {f / fps:5.1f} s"))
+            rows = []
+            for vname, cam, fovy in views:
+                model.vis.global_.fovy = fovy
+                row = []
+                for title, poses in panels:
+                    set_pose(model, data, qadr, poses[f])
+                    renderer.update_scene(data, camera=cam)
+                    tag = f" ({vname})" if len(views) > 1 else ""
+                    row.append(label(renderer.render(), f"{title}{tag}  {f / fps:5.1f} s"))
+                rows.append(np.concatenate(row, axis=1))
+            grid = np.concatenate(rows, axis=0)
             if frames_cam:
                 import cv2
 
@@ -235,13 +249,14 @@ def main() -> None:
                     ds, idx = frames_cam
                     img = ds[int(idx[f])][IMAGE_KEY["ego"]].numpy()
                     img = (np.transpose(img, (1, 2, 0)) * 255).astype(np.uint8)
-                row.insert(0, label(cv2.resize(img, (w, h)), "head camera"))
-            frame = av.VideoFrame.from_ndarray(np.concatenate(row, axis=1), format="rgb24")
+                # one camera panel at the left, as tall as all the view rows
+                grid = np.concatenate([label(cv2.resize(img, (cam_w, h * len(views))), "head camera"), grid], axis=1)
+            frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(grid), format="rgb24")
             for pkt in stream.encode(frame):
                 container.mux(pkt)
         for pkt in stream.encode():
             container.mux(pkt)
-    print(f"wrote {a.out} ({n // a.every} frames, {n_panels} panel(s), table top at {low - 0.006:.3f} m)")
+    print(f"wrote {a.out} ({n // a.every} frames, {n_panels} panel(s) x {len(views)} view(s), table top at {low - 0.006:.3f} m)")
 
 
 if __name__ == "__main__":
