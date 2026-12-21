@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from deux_policy.control import clamp_step, smooth_arms  # noqa: E402
 from deux_policy.spec import ACTION, ARM_JOINT_NAMES, IMAGE_KEY, SIDES  # noqa: E402
 
 FINGER_JOINTS = ("thumb_joint_1", "thumb_joint_2", "thumb_joint_3", "index_joint_1", "index_joint_2",
@@ -111,6 +112,34 @@ def stitch(starts: np.ndarray, chunks: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
+PART_SLICES = {"left_arm": slice(0, 7), "right_arm": slice(7, 14), "left_hand": slice(14, 21), "right_hand": slice(21, 28)}
+
+
+def stitch_like_adapter(starts: np.ndarray, chunks: np.ndarray, n: int, fps: float, savgol_window: int = 11,
+                        savgol_polyorder: int = 2, arm_max_vel: float = 2.0) -> np.ndarray:
+    """Join the chunks the way the ROS 2 adapter does on the robot (no latency): each new chunk's arm rows are
+    smoothed together with the last command (Savitzky-Golay), and arm joints move at most arm_max_vel.
+    Hands are passed through, as in the adapter."""
+    out = np.zeros((n, chunks.shape[2]), np.float32)
+    horizon = chunks.shape[1]
+    last = None
+    for k, s in enumerate(starts):
+        s = int(s)
+        end = int(starts[k + 1]) if k + 1 < len(starts) else n
+        parts = {key: chunks[k][:, sl] for key, sl in PART_SLICES.items()}
+        anchor = None if last is None else {key: last[PART_SLICES[key]] for key in ("left_arm", "right_arm")}
+        sm = smooth_arms(parts, savgol_window, savgol_polyorder, anchor)
+        rows = np.concatenate([sm[key] for key in PART_SLICES], axis=1)
+        for f in range(s, min(end, n)):
+            target = rows[min(f - s, horizon - 1)].copy()
+            if last is not None:
+                target[:14] = clamp_step(last[:14], target[:14], arm_max_vel / fps)
+            out[f] = last = target
+    if len(starts) and starts[0] > 0:
+        out[: int(starts[0])] = out[int(starts[0])]
+    return out
+
+
 def label(img: np.ndarray, text: str) -> np.ndarray:
     import cv2
 
@@ -152,6 +181,9 @@ def main() -> None:
     ap.add_argument("--lift", type=float, default=-0.35, help="lift_joint position [m] (the bags have no lift reading)")
     ap.add_argument("--view", choices=["head", "side", "both"], default="head",
                     help="head: from the head camera; side: oblique from the front left; both: one row each")
+    ap.add_argument("--join", choices=["adapter", "raw"], default="adapter",
+                    help="adapter: join chunks with the robot adapter's seam smoothing and arm speed limit; "
+                         "raw: switch to each new chunk as it is")
     ap.add_argument("--size", default="640x480", help="panel WxH")
     ap.add_argument("--fps", type=float, default=0.0, help="video rate (default: the data's)")
     ap.add_argument("--every", type=int, default=1, help="render every Nth frame")
@@ -166,8 +198,11 @@ def main() -> None:
     if a.npz is not None:
         z = np.load(a.npz)
         demo = z["gt"].astype(np.float32)
-        pred = stitch(z["starts"], z["chunks"], len(demo))
         fps = float(z["fps"])
+        if a.join == "adapter":
+            pred = stitch_like_adapter(z["starts"], z["chunks"], len(demo), fps)
+        else:
+            pred = stitch(z["starts"], z["chunks"], len(demo))
         panels = [("demonstration", demo), ("policy (open loop)", pred)]
         if a.camera_video is not None:
             frames_cam = ("video", decode_video(a.camera_video, len(demo)))
