@@ -112,6 +112,31 @@ def stitch(starts: np.ndarray, chunks: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
+
+def stitch_blend(starts: np.ndarray, chunks: np.ndarray, n: int, sigma: float = 2.0) -> np.ndarray:
+    """Smooth each chunk over time (Gaussian, sigma in frames; the whole chunk is known when it arrives), then
+    cross-fade overlapping chunks: from one chunk start to the next, move from the older chunk to the newer one
+    with a smoothstep weight, so position and velocity stay continuous. Uses only chunks already received at each
+    frame. Needs chunks at least twice as long as the request interval (30-step chunks every 15 frames)."""
+    from scipy.ndimage import gaussian_filter1d
+
+    if sigma > 0:
+        chunks = gaussian_filter1d(chunks.astype(np.float32), sigma, axis=1, mode="nearest")
+    out = stitch(starts, chunks, n)
+    horizon = chunks.shape[1]
+    for k in range(1, len(starts)):
+        s, prev = int(starts[k]), int(starts[k - 1])
+        end = int(starts[k + 1]) if k + 1 < len(starts) else min(n, s + horizon)
+        span = end - s
+        for f in range(s, min(end, n)):
+            j_old = f - prev
+            if j_old >= horizon:  # the older chunk has run out: nothing to fade from
+                break
+            t = (f - s + 0.5) / span
+            w = t * t * (3 - 2 * t)
+            out[f] = (1 - w) * chunks[k - 1][j_old] + w * chunks[k][f - s]
+    return out
+
 PART_SLICES = {"left_arm": slice(0, 7), "right_arm": slice(7, 14), "left_hand": slice(14, 21), "right_hand": slice(21, 28)}
 
 
@@ -181,9 +206,9 @@ def main() -> None:
     ap.add_argument("--lift", type=float, default=-0.35, help="lift_joint position [m] (the bags have no lift reading)")
     ap.add_argument("--view", choices=["head", "side", "both"], default="head",
                     help="head: from the head camera; side: oblique from the front left; both: one row each")
-    ap.add_argument("--join", choices=["adapter", "raw"], default="adapter",
-                    help="adapter: join chunks with the robot adapter's seam smoothing and arm speed limit; "
-                         "raw: switch to each new chunk as it is")
+    ap.add_argument("--join", choices=["blend", "adapter", "raw"], default="blend",
+                    help="blend: smooth each chunk and cross-fade overlapping chunks; adapter: the robot adapter's seam smoothing and arm "
+                         "speed limit; raw: switch to each new chunk as it is")
     ap.add_argument("--size", default="640x480", help="panel WxH")
     ap.add_argument("--fps", type=float, default=0.0, help="video rate (default: the data's)")
     ap.add_argument("--every", type=int, default=1, help="render every Nth frame")
@@ -199,7 +224,9 @@ def main() -> None:
         z = np.load(a.npz)
         demo = z["gt"].astype(np.float32)
         fps = float(z["fps"])
-        if a.join == "adapter":
+        if a.join == "blend":
+            pred = stitch_blend(z["starts"], z["chunks"], len(demo))
+        elif a.join == "adapter":
             pred = stitch_like_adapter(z["starts"], z["chunks"], len(demo), fps)
         else:
             pred = stitch(z["starts"], z["chunks"], len(demo))
