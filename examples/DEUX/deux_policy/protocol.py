@@ -1,7 +1,7 @@
 """Wire protocol between the DEUX ROS 2 adapter and a policy server.
 
 It is the protocol of GR00T's PolicyServer (gr00t/policy/server_client.py), so the adapter can talk to
-an Isaac-GR00T server and to the LeRobot server in this package without changes:
+an Isaac-GR00T server without changes:
 
     request   msgpack {"endpoint": "get_action" | "reset" | "ping" | "kill", "data": {...}}
     get_action data    {"observation": obs, "options": None}

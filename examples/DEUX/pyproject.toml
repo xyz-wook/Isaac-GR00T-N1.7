@@ -1,13 +1,13 @@
 [project]
 name = "deux-policy"
 version = "0.1.0"
-description = "DEUX example for Isaac-GR00T: run learned policies (GR00T N1.7, LeRobot ACT / Diffusion / SmolVLA / pi0.5) on the DEUX robot"
+description = "DEUX example for Isaac-GR00T: run GR00T N1.7 policies on the DEUX robot"
 requires-python = ">=3.10"
 dependencies = ["numpy", "pyzmq", "msgpack", "msgpack-numpy", "scipy", "pyyaml"]
 
 [project.optional-dependencies]
-# GPU machine that runs a LeRobot policy server, the dataset tools and the open-loop evaluation
-server = ["lerobot[dataset,training,smolvla,diffusion]>=0.7.1", "opencv-python-headless", "matplotlib"]
+# open-loop evaluation on a recorded dataset (reads it with the LeRobot dataset loader)
+eval = ["lerobot[dataset]>=0.7.1", "opencv-python-headless", "matplotlib"]
 # kinematic replay
 sim = ["mujoco>=3.2", "av", "opencv-python-headless"]
 dev = ["pytest"]

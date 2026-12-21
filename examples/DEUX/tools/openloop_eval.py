@@ -3,10 +3,11 @@
 
 For every --stride frames of an episode the recorded observation (cameras, joint state, task) is sent to
 the server, exactly as the ROS 2 adapter would send it, and the returned chunk is compared with the
-actions that were actually commanded in the demonstration over the same horizon. Works with any DEUX
-policy server (LeRobot or GR00T).
+actions that were actually commanded in the demonstration over the same horizon. Works with any server
+that speaks the GR00T policy-server protocol.
 
-    python -m deux_policy.server --policy-path <checkpoint> &          # or the GR00T server
+    python gr00t/eval/run_gr00t_server.py --model-path <checkpoint> --embodiment-tag NEW_EMBODIMENT \
+        --modality-config-path examples/DEUX/deux_config.py --port 5555 &
     python tools/openloop_eval.py --dataset-root data/deux_laundry --episodes 0 1 --out out/openloop
 
 Writes, under --out:
@@ -70,7 +71,7 @@ def plot_episode(path: Path, gt: np.ndarray, chunks: list, fps: float, title: st
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dataset-root", required=True, type=Path, help="flat DEUX dataset (tools/flatten_dataset.py)")
+    ap.add_argument("--dataset-root", required=True, type=Path, help="flat DEUX dataset (like the example dataset; DEUXLerobot flatten_dataset.py)")
     ap.add_argument("--repo-id", default="deux/laundry")
     ap.add_argument("--episodes", type=int, nargs="+", default=[0])
     ap.add_argument("--stride", type=int, default=30, help="frames between requests (30 = once a second)")

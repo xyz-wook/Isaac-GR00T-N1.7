@@ -2,7 +2,7 @@
 
 Three cameras, the 28 joints as four groups, 30-step action chunks (1 s at 30 fps). Arm actions are
 learned relative to the current arm state and restored to absolute targets by the GR00T processor, so
-the server returns absolute joint targets like every other DEUX policy server. Hand actions are absolute.
+the server returns absolute joint targets. Hand actions are absolute.
 
 Run from the repository root (see examples/DEUX/README.md):
 

@@ -38,7 +38,7 @@ def main():
     feats = info["features"]
     for key in (OBS_STATE, ACTION, *IMAGE_KEY.values()):
         if key not in feats:
-            sys.exit(f"{a.root} has no {key}: run tools/flatten_dataset.py first")
+            sys.exit(f"{a.root} has no {key}: flatten it first (DEUXLerobot flatten_dataset.py)")
     if info.get("codebase_version") != "v2.1":
         print(f"note: dataset is {info.get('codebase_version')}; GR00T N1.x expects v2.1 (convert_v3_to_v2.py)")
     (a.root / "meta" / "modality.json").write_text(json.dumps(modality(), indent=2))

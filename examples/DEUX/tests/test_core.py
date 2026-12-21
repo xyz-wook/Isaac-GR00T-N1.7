@@ -1,4 +1,4 @@
-"""Unit tests for the pure parts: spec, wire protocol, control logic, image letterbox, dataset flattening."""
+"""Unit tests for the pure parts: spec, wire protocol, control logic."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from deux_policy import control, protocol  # noqa: E402
-from deux_policy.image import letterbox, letterbox_geometry  # noqa: E402
 from deux_policy.spec import ARM_JOINT_NAMES, LAUNDRY_HOME, PARTS, STATE_DIM, join_parts, split_vector  # noqa: E402
 
 
@@ -118,32 +117,4 @@ def test_reference_path_reaches_goal_and_respects_limits():
              "left_hand": np.zeros(7, np.float32), "right_hand": np.zeros(7, np.float32)}
     steps, dur, join = control.move_steps(start, goal, 100.0, 0.5, 1.0, 2.0, ref)
     assert np.allclose(steps[-1]["left_arm"], goal["left_arm"]) and join["left_arm"] < 1e-6
-
-
-def test_letterbox():
-    img = np.full((720, 1280, 3), 200, np.uint8)
-    out = letterbox(img, (480, 640))
-    assert out.shape == (480, 640, 3)
-    nh, nw, top, left = letterbox_geometry((720, 1280), (480, 640))
-    assert (nh, nw, top, left) == (360, 640, 60, 0)
-    assert out[:60].max() == 0 and out[60:420].min() == 200 and out[420:].max() == 0
-
-
-def test_flatten_stats_concat():
-    sys.path.insert(0, str(ROOT / "tools"))
-    import flatten_dataset as fd
-
-    parts = [{"mean": [i] * 7, "std": [1] * 7, "count": [10]} for i in range(4)]
-    out = fd.concat_stats(parts)
-    assert len(out["mean"]) == 28 and out["mean"][7] == 1 and out["count"] == [10]
-    st = {"mean": np.full((3, 1, 1), 0.5), "std": np.full((3, 1, 1), 0.1), "min": np.zeros((3, 1, 1)),
-          "max": np.ones((3, 1, 1)), "q01": np.full((3, 1, 1), 0.2), "q50": np.full((3, 1, 1), 0.5),
-          "q99": np.full((3, 1, 1), 0.8)}
-    lb = fd.letterboxed_image_stats(st, 0.75)
-    assert np.allclose(lb["mean"], 0.375) and np.allclose(lb["q01"], 0.0)
-    # exact mean/std of a 75 % image + 25 % zero mix
-    x = np.concatenate([np.random.default_rng(0).normal(0.5, 0.1, 30000), np.zeros(10000)])
-    st2 = {"mean": np.full((3, 1, 1), x[:30000].mean()), "std": np.full((3, 1, 1), x[:30000].std())}
-    lb2 = fd.letterboxed_image_stats(st2, 0.75)
-    assert abs(np.asarray(lb2["std"]).ravel()[0] - x.std()) < 1e-3
 

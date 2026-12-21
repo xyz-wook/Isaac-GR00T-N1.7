@@ -6,7 +6,6 @@ policy server, receives an action chunk, and publishes arm and hand commands at 
 server owns the model. Any server that speaks the GR00T policy-server protocol works:
 
     GR00T N1.7         gr00t/eval/run_gr00t_server.py --modality-config-path examples/DEUX/deux_config.py
-    LeRobot policies   python -m deux_policy.server --policy-path <checkpoint>   (ACT, Diffusion, SmolVLA, pi0.5 ...)
 
 Topics (defaults match the DEUX bringup and the training data):
 

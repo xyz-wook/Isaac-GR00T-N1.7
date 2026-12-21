@@ -1,4 +1,4 @@
-"""DEUX embodiment spec shared by the dataset tools, the policy server and the ROS 2 adapter.
+"""DEUX embodiment spec shared by the dataset tools, the evaluation tools and the ROS 2 adapter.
 
 Everything that must agree between training data and the running robot lives here: the order of the
 28-dim state/action vector, the camera names and resolutions, the dataset frame rate and the start pose
@@ -49,7 +49,7 @@ CAMERA_TOPICS = {
 DATASET_FPS = 30
 TASK = "Fold the laundry"
 
-# LeRobot dataset / policy keys (flat layout, see tools/flatten_dataset.py)
+# Keys of the flat LeRobot dataset (the example dataset; DEUXLerobot flatten_dataset.py makes one)
 OBS_STATE = "observation.state"
 ACTION = "action"
 IMAGE_KEY = {cam: f"observation.images.{cam}" for cam in CAMERAS}
