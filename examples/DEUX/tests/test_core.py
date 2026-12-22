@@ -1,19 +1,26 @@
 """Unit tests for the pure parts: spec, wire protocol, control logic."""
 from __future__ import annotations
 
-import json
-import sys
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from deux_policy import control, protocol  # noqa: E402
-from deux_policy.spec import ARM_JOINT_NAMES, LAUNDRY_HOME, PARTS, STATE_DIM, join_parts, split_vector  # noqa: E402
+from deux_policy.spec import (  # noqa: E402
+    ARM_JOINT_NAMES,
+    LAUNDRY_HOME,
+    PARTS,
+    STATE_DIM,
+    join_parts,
+    split_vector,
+)
 
 
 def test_vector_roundtrip():
@@ -118,3 +125,24 @@ def test_reference_path_reaches_goal_and_respects_limits():
     steps, dur, join = control.move_steps(start, goal, 100.0, 0.5, 1.0, 2.0, ref)
     assert np.allclose(steps[-1]["left_arm"], goal["left_arm"]) and join["left_arm"] < 1e-6
 
+
+
+def test_make_start_pose_picks_medoid(tmp_path):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import make_start_pose
+
+    base = join_parts(LAUNDRY_HOME)
+    offsets = {0: 0.0, 1: 0.05, 2: 0.5}  # episode 1 is closest to both others
+    rows = [{"episode_index": ep, "frame_index": f, "action": (base + off + 0.01 * f).tolist()}
+            for ep, off in offsets.items() for f in range(3)]
+    (tmp_path / "data").mkdir()
+    pd.DataFrame(rows).to_parquet(tmp_path / "data" / "file-000.parquet")
+    out = tmp_path / "pose.yaml"
+    sys.argv = ["make_start_pose.py", "--dataset-root", str(tmp_path), "--out", str(out)]
+    make_start_pose.main()
+    import yaml
+
+    pose = yaml.safe_load(out.read_text())
+    assert np.allclose(join_parts(pose), base + 0.05, atol=1e-4)

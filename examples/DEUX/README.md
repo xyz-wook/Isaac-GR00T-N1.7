@@ -13,6 +13,7 @@ DEUX 양팔 로봇(팔 7축 × 2, 핸드 7모터 × 2, 카메라 3대)에서 GR0
 | `deux_policy/` | 관측·액션 정의, 정책 서버 통신 규약(GR00T 서버와 같음), 어댑터 제어 로직 |
 | `ros2/deux_policy_adapter.py` | 로봇 PC에서 실행하는 ROS 2 노드. GR00T 정책 서버에 붙습니다 |
 | `tools/write_gr00t_modality.py` | 데이터셋의 카메라 구성에 맞는 `meta/modality.json` 생성 |
+| `tools/make_start_pose.py` | 녹화한 에피소드의 첫 프레임으로 어댑터 시작 자세 파일(`start_pose_file`) 생성 |
 | `tools/openloop_eval.py` | 로봇 없이 시연 데이터로 정책 서버 평가 |
 | `tools/replay_sim.py` | MuJoCo에서 관절만 움직여 시연과 예측 동작 재생 (`deux_description` 필요) |
 | `tests/` | 단위 테스트, 가짜 ROS와 가상 로봇으로 돌리는 어댑터 테스트 |
